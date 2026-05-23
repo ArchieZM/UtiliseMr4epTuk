@@ -1,4 +1,4 @@
-__version__ = (1, 1, 0)
+__version__ = (1, 2, 0)
 
 # meta developer: @Mr4epTuk
 # scope: hikka_only
@@ -122,12 +122,11 @@ class ExteraEmojiMod(loader.Module):
         else:
             await utils.answer(message, self.strings("toggled_on"))
 
-    @staticmethod
-    def _build_url(document_id: int) -> str:
-        return f"tg://emoji?id={document_id}"
-
     def _replace_html(self, text: str) -> str:
         if not isinstance(text, str) or not text:
+            return text
+
+        if "<emoji" not in text and "<tg-emoji" not in text:
             return text
 
         blocks = []
@@ -158,6 +157,9 @@ class ExteraEmojiMod(loader.Module):
         if not isinstance(text, str) or not text:
             return text
 
+        if "<emoji" not in text and "<tg-emoji" not in text:
+            return text
+
         text = _EMOJI_TAG_RE.sub(
             lambda m: '<a href="tg://emoji?id={}">{}</a>'.format(m.group(1), m.group(2)),
             text,
@@ -178,6 +180,9 @@ class ExteraEmojiMod(loader.Module):
 
     def _convert_entities(self, entities: list) -> list:
         if not entities:
+            return entities
+
+        if not any(isinstance(e, MessageEntityCustomEmoji) for e in entities):
             return entities
 
         skip_ranges = []
@@ -223,7 +228,7 @@ class ExteraEmojiMod(loader.Module):
                         MessageEntityTextUrl(
                             offset=entity.offset,
                             length=entity.length,
-                            url=self._build_url(entity.document_id),
+                            url=f"tg://emoji?id={entity.document_id}",
                         )
                     )
                     converted += 1
