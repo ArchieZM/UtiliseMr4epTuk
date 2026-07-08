@@ -1,4 +1,4 @@
-__version__ = (1, 2, 5)
+__version__ = (1, 3, 0)
 
 # meta developer: @Mr4epTuk
 # scope: hikka_only
@@ -54,10 +54,10 @@ _TEXT_KEYS = ("text", "caption", "title")
 
 @loader.tds
 class ExteraEmojiMod(loader.Module):
-    """Made for ExteraGram (AyuGram) users without Telegram Premium.
+    """Made for ExteraGram users without Telegram Premium.
 
     How it works: Replaces ALL outgoing premium emoji with links
-    tg://emoji?id=... BEFORE they leave Userbot. ExteraGram (AyuGram) users
+    tg://emoji?id=... BEFORE they leave Userbot. ExteraGram users
     can see all the premium emoji that will be in Heroku even without
     a Premium subscription, and also supports modules."""
 
@@ -67,7 +67,7 @@ class ExteraEmojiMod(loader.Module):
         "cfg_enabled_doc": "Enable/disable premium emoji → link conversion",
         "cfg_ignored": "Ignored chats",
         "cfg_ignored_doc": "Chat IDs where replacement is skipped (Saved Messages auto-ignored)",
-        "_cls_doc": "Made for ExteraGram (AyuGram) users without Telegram Premium.\n\nHow it works: Replaces ALL outgoing premium emoji with links tg://emoji?id=... BEFORE they leave Userbot. ExteraGram (AyuGram) users can see all the premium emoji that will be in Heroku even without a Premium subscription, and also supports modules.",
+        "_cls_doc": "Made for ExteraGram users without Telegram Premium.\n\nHow it works: Replaces ALL outgoing premium emoji with links tg://emoji?id=... BEFORE they leave Userbot. ExteraGram users can see all the premium emoji that will be in Heroku even without a Premium subscription, and also supports modules.",
         "toggled_on": "✅ <b>ExteraEmoji is now ON</b>\n\n<tg-emoji emoji-id=5463001519211161219>❤</tg-emoji><tg-emoji emoji-id=5463227726548707612>❤</tg-emoji><tg-emoji emoji-id=5463115636492217326>❤</tg-emoji><tg-emoji emoji-id=5463078158607591121>❤</tg-emoji> ← check",
         "toggled_off": "❌ <b>ExteraEmoji is now OFF</b>\n\n<tg-emoji emoji-id=5463001519211161219>❤</tg-emoji><tg-emoji emoji-id=5463227726548707612>❤</tg-emoji><tg-emoji emoji-id=5463115636492217326>❤</tg-emoji><tg-emoji emoji-id=5463078158607591121>❤</tg-emoji> ← check",
     }
@@ -78,7 +78,7 @@ class ExteraEmojiMod(loader.Module):
         "cfg_enabled_doc": "Включить/выключить замену премиум-эмодзи на ссылки",
         "cfg_ignored": "Игнорируемые чаты",
         "cfg_ignored_doc": "ID чатов где замена не производится (Избранное авто-игнорируется)",
-        "_cls_doc": "Сделано для пользователей ExteraGram (AyuGram) без Telegram Premium.\n\nКак работает: Заменяет ВСЕ исходящие премиум-эмоджи на ссылки tg://emoji?id=... ДО того, как они покинут Userbot'а. Пользователи ExteraGram (AyuGram) могут видеть все премиум эмодзи которые будут в Heroku даже без подписки Premium, а также поддерживает модули.",
+        "_cls_doc": "Сделано для пользователей ExteraGram без Telegram Premium.\n\nКак работает: Заменяет ВСЕ исходящие премиум-эмоджи на ссылки tg://emoji?id=... ДО того, как они покинут Userbot'а. Пользователи ExteraGram могут видеть все премиум эмодзи которые будут в Heroku даже без подписки Premium, а также поддерживает модули.",
         "toggled_on": "✅ <b>ExteraEmoji ВКЛЮЧЕН</b>\n\n<tg-emoji emoji-id=5463001519211161219>❤</tg-emoji><tg-emoji emoji-id=5463227726548707612>❤</tg-emoji><tg-emoji emoji-id=5463115636492217326>❤</tg-emoji><tg-emoji emoji-id=5463078158607591121>❤</tg-emoji> ← проверка",
         "toggled_off": "❌ <b>ExteraEmoji ВЫКЛЮЧЕН</b>\n\n<tg-emoji emoji-id=5463001519211161219>❤</tg-emoji><tg-emoji emoji-id=5463227726548707612>❤</tg-emoji><tg-emoji emoji-id=5463115636492217326>❤</tg-emoji><tg-emoji emoji-id=5463078158607591121>❤</tg-emoji> ← проверка",
     }
@@ -106,6 +106,8 @@ class ExteraEmojiMod(loader.Module):
         self._hooked_mtproto = False
         self._hooked_bot = False
         self._bot_orig = {}
+        self._client_orig = {}
+        self._bot_client = None
 
         await self._try_hook_mtproto()
         await self._try_hook_inline_bot()
@@ -255,15 +257,16 @@ class ExteraEmojiMod(loader.Module):
 
         return result if changed else entities
 
-    def _process_tl_request(self, request):
+    def _process_tl_request(self, request, skip_owner_check=False):
         if not self.config["enabled"]:
             return request
 
-        peer = getattr(request, "peer", None)
-        if isinstance(peer, InputPeerSelf):
-            return request
-        if isinstance(peer, InputPeerUser) and peer.user_id == self._tg_id:
-            return request
+        if not skip_owner_check:
+            peer = getattr(request, "peer", None)
+            if isinstance(peer, InputPeerSelf):
+                return request
+            if isinstance(peer, InputPeerUser) and peer.user_id == self._tg_id:
+                return request
 
         name = type(request).__name__
 
@@ -288,7 +291,8 @@ class ExteraEmojiMod(loader.Module):
         module = self
 
         async def _patched_call(self_client, request, *args, **kwargs):
-            request = module._process_tl_request(request)
+            is_bot = module._bot_client is not None and self_client is module._bot_client
+            request = module._process_tl_request(request, skip_owner_check=is_bot)
             return await TelegramClient._prem_orig_call(
                 self_client, request, *args, **kwargs
             )
@@ -334,6 +338,8 @@ class ExteraEmojiMod(loader.Module):
             logger.info("ExteraEmoji: inline bot not found, skipping aiogram hook")
             return
 
+        self._bot_client = getattr(bot, "client", None)
+
         def _process_text_args(args, kwargs):
             new_args = list(args)
             new_kwargs = dict(kwargs)
@@ -374,6 +380,19 @@ class ExteraEmojiMod(loader.Module):
         except Exception as e:
             logger.info("ExteraEmoji: bot hook blocked (%s)", e)
             self._hooked_bot = False
+
+        if self._bot_client is not None:
+            try:
+                _client_methods = ("edit_message", "send_message", "send_file")
+                for method_name in _client_methods:
+                    orig = getattr(self._bot_client, method_name, None)
+                    if orig is None:
+                        continue
+                    self._client_orig[method_name] = orig
+                    setattr(self._bot_client, method_name, _make_patched(orig))
+                logger.info("ExteraEmoji: bot client hooks active")
+            except Exception as e:
+                logger.info("ExteraEmoji: bot client hook blocked (%s)", e)
 
     async def _fallback_edit_message(self, message: Message):
         msg_key = (message.chat_id, message.id)
@@ -501,5 +520,13 @@ class ExteraEmojiMod(loader.Module):
                     except Exception:
                         pass
             logger.info("ExteraEmoji: bot hooks restored")
+
+        if self._bot_client is not None and self._client_orig:
+            for method_name, orig in self._client_orig.items():
+                try:
+                    setattr(self._bot_client, method_name, orig)
+                except Exception:
+                    pass
+            logger.info("ExteraEmoji: bot client hooks restored")
 
         self._processed.clear()
